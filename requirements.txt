@@ -1,0 +1,19 @@
+# Core — already installed in your env (Python 3.13, torch 2.9.1+cu128)
+torch>=2.4
+numpy>=2.0
+pandas>=2.0
+scipy>=1.13
+scikit-learn>=1.6
+tqdm>=4.67
+pyyaml>=6.0
+requests>=2.32
+matplotlib>=3.10
+
+# LLM enrichment + semantic embeddings
+transformers>=4.57
+sentence-transformers>=5.1
+datasets>=5.0
+
+# Optional: experiment tracking
+# tensorboard>=2.20
+# wandb>=0.18

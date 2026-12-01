@@ -1,0 +1,31 @@
+# Data (large, re-downloadable)
+data/raw/
+data/processed/
+
+# Models & artifacts
+artifacts/
+checkpoints/
+runs/
+*.pt
+*.pth
+*.ckpt
+*.bin
+
+# LLM enrichment caches (regenerable)
+features/enriched_*.jsonl
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Notebooks checkpoints
+.ipynb_checkpoints/

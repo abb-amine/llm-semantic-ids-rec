@@ -1,0 +1,59 @@
+data:
+  root: data
+  datasets: [ml-1m, ml-100k]
+  min_user_len: 3
+  cold_frac: 0.2
+  cold_min_train_interactions: 1
+  seeds: [42, 7, 1337]
+
+baselines:
+  itemknn:
+    k: 100
+    shrinkage: 0.0
+  sasrec:
+    max_len: 200
+    dim: 128
+    layers: 2
+    epochs: 30
+    batch_size: 256
+    lr: 0.001
+    patience: 5
+
+rqvae:
+  embed_model: all-MiniLM-L6-v2
+  text_cols: [text, text_enriched]   # text = content-only control; text_enriched = method
+  codebook: 256
+  levels: 3
+  latent: 64
+  epochs: 100
+  batch_size: 256
+  lr: 0.001
+
+tiger:
+  max_items: 50
+  dim: 128
+  layers: 3
+  heads: 4
+  epochs: 30
+  batch_size: 128
+  lr: 0.001
+  patience: 5
+  eval_chunks:
+    user_chunk: 8
+    item_chunk: 256
+
+evaluation:
+  ks: [10, 20, 50]
+  stratify_cold: true
+  report_mean_std: true
+
+enrichment:
+  model: Qwen/Qwen2.5-7B-Instruct
+  max_new_tokens: 180
+  use_4bit: true
+  prompt_template: recsys.enrich.PROMPT_TEMPLATE
+
+paths:
+  artifacts: artifacts
+  results: artifacts/results
+  baselines: artifacts/baselines
