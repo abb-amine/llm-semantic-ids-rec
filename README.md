@@ -1,92 +1,144 @@
 # LLM-Enriched Semantic IDs for Cold-Start Generative Recommendation
 
-Research scaffold for: **"Does LLM-enriched item text improve semantic-ID
-generation for cold-start items over content-only semantic IDs?"**
+Research code for the question:
 
-## The approach in one picture
+> **Does LLM-enriched item text improve semantic-ID generation for cold-start
+> items over content-only semantic IDs?**
+
+A complete, reproducible pipeline that turns item text into **semantic IDs**
+(discrete tokens from a residual-quantized text embedding), then trains a
+TIGER-style autoregressive recommender that generates the next item's semantic
+ID token-by-token. The method under study: enrich item text with a local LLM
+before quantization, so a brand-new item gets a *meaningful* ID instead of none.
+
+---
+
+## Table of contents
+
+- [The idea](#the-idea)
+- [What's included](#whats-included)
+- [Installation](#installation)
+- [Quickstart](#quickstart)
+- [Results so far](#results-so-far)
+- [Repository layout](#repository-layout)
+- [Evaluation guarantees](#evaluation-guarantees)
+- [Implementation notes](#implementation-notes)
+- [Roadmap](#roadmap)
+
+---
+
+## The idea
+
+Semantic IDs come from an item's **text**, not its interactions — so a
+brand-new item still gets a real ID, and the generator can in principle
+recommend it. LLM enrichment is what makes that ID *meaningful*.
 
 ```
-                         ┌────────────────────────────────────┐
-   items.csv ──► text ──►│ encoder (MiniLM) → RQ-VAE         │──► Semantic IDs
-              (content-  │ quantizer → (c1, c2, c3) per item │    = discrete tokens
-               only)     └────────────────────────────────────┘
-                                        │
-   items.csv ──► text ──►[LLM 7B] ──► text_enriched ──► same pipeline ──► Semantic IDs
-                ("Title . Genres: ...")   (preference-      (our method)
-                                           grounded desc)
-                                        │
-                              ┌─────────▼───────────┐
-                              │ ARRecommender        │  next item = generate its
-                              │ (causal transformer) │  3 code tokens, greedily
-                              └─────────┬───────────┘
-                                        ▼
-                    full-ranking eval:  Recall@K / NDCG@K on cold + warm test sets
+                          ┌────────────────────────────────────┐
+    items.csv ──► text ──►│ encoder (MiniLM) → RQ-VAE         │──► Semantic IDs
+               (content-  │ quantizer → (c1, c2, c3) per item │    = discrete tokens
+                only)     └────────────────────────────────────┘
+                                         │
+    items.csv ──► text ──►[LLM 7B] ──► text_enriched ──► same pipeline ──► Semantic IDs
+                 ("Title . Genres: ...")   (preference-      (our method)
+                                            grounded desc)
+                                         │
+                               ┌─────────▼───────────┐
+                               │ ARRecommender        │  next item = generate its
+                               │ (causal transformer) │  3 code tokens, greedily
+                               └─────────┬───────────┘
+                                         ▼
+                     full-ranking eval:  Recall@K / NDCG@K on cold + warm test sets
 ```
 
-**Why this works for cold-start:** semantic IDs come from the item's *text*, not
-from interactions. A brand-new item still gets a real ID, so the generator can
-in principle produce it. LLM enrichment is what makes that ID *meaningful*.
+Everything is compared **apples-to-apples**: identical splits, identical
+model, identical evaluation — the only difference is the text fed to the
+quantizer.
 
-## Quickstart (30-day plan, phases 1–2)
+## What's included
+
+- **Two datasets loaders** — MovieLens-100K/1M with canonical schema and ID
+  remapping
+- **Cold-start protocol** — temporal leave-one-last splits, cold items purged
+  from train/valid, evaluated separately on a cold test set
+- **Baselines** — ItemKNN (strong simple baseline) and SASRec (discriminative
+  deep baseline)
+- **Semantic IDs** — RQ-VAE with a deterministic residual k-means quantizer
+  (no codebook collapse), plus the learned VQ-VAE path for ablations
+- **Generative recommender** — TIGER-style causal transformer over semantic
+  IDs, with an exact full-ranking log-probability scorer
+- **LLM enrichment** — offline, cached, resumable item-text enrichment with a
+  local causal LLM
+- **Metrics** — Recall@K / NDCG@K with full-ranking evaluation and multi-seed
+  aggregation (mean ± std)
+- **Tests** — metric and split-correctness suites to run before any GPU time
+
+## Installation
+
+Python 3.13 recommended (works on 3.10+). GPU optional but expected for
+training stages.
 
 ```bash
-# 0. install (most already in your env)
+git clone https://github.com/abb-amine/llm-semantic-ids-rec.git
+cd llm-semantic-ids-rec
+python -m venv .venv
+.venv\Scripts\activate          # Windows;  source .venv/bin/activate on Linux/macOS
 pip install -r requirements.txt
+```
 
-# 1. tests: verify metrics + split logic before burning GPU time
+> **Datasets and artifacts are not committed.** `data/` and `artifacts/` are
+> git-ignored and regenerated by the scripts below — clone-and-run works from
+> an empty checkout.
+
+## Quickstart
+
+Run the stages in order. Each step writes its outputs under `data/processed/`
+and `artifacts/`.
+
+```bash
+# 0. tests: verify metrics + split logic before burning GPU time
 python -m pytest tests/ -q
 
-# 2. data
+# 1. data: download, remap IDs, temporal + cold-start splits
 python scripts/prepare_data.py --dataset ml-1m --cold-frac 0.2
 
-# 3a. baselines (ItemKNN is the "strong simple baseline" reviewers demand)
+# 2a. baselines
 python scripts/train_baselines.py --model itemknn --dataset ml-1m
 python scripts/train_baselines.py --model sasrec  --dataset ml-1m --epochs 30
 
-# 3b. baseline semantic IDs (content-only text) — apples-to-apples control
+# 2b. baseline semantic IDs (content-only text) — the control condition
 python scripts/train_rqvae.py --dataset ml-1m --text-col text --quantizer kmeans
 
-# 4. OUR METHOD: enrich item text with a local LLM (one offline pass)
+# 3. OUR METHOD: enrich item text with a local LLM (one offline pass)
 python scripts/enrich_items.py --dataset ml-1m --limit 5   # smoke test first
 python scripts/enrich_items.py --dataset ml-1m
 
-# 5. semantic IDs from enriched text, then the generative recommender
+# 4. semantic IDs from enriched text, then the generative recommender
 python scripts/train_rqvae.py --dataset ml-1m --text-col text_enriched --quantizer kmeans
 python scripts/train_tiger.py --dataset ml-1m --text-col text_enriched
 python scripts/train_tiger.py --dataset ml-1m --text-col text   # control run
 
-# 6. paper table (multi-seed aggregation if you ran >1 seed)
+# 5. paper table (multi-seed aggregation if you ran >1 seed)
 python scripts/make_tables.py --dataset ml-1m --ks 10 20 50
 ```
 
-Every run writes a JSON with all args + metrics to `artifacts/results/`
-or `artifacts/baselines/` — use these for the paper tables and for
-multi-seed aggregation (`recsys.metrics.aggregate_across_seeds`).
+Every run writes a JSON with all arguments and metrics to
+`artifacts/results/` or `artifacts/baselines/` — use these for the paper
+tables and for multi-seed aggregation (`recsys.metrics.aggregate_across_seeds`).
 
-## Verified end-to-end on ml-100k (2026-12-01)
+## Results so far
 
-```
-itemknn   recall@10=0.058  ndcg@10=0.028     (k=50)
-sasrec    recall@10=0.072  ndcg@10=0.034     (10 epochs)
-semantic  residual ratio 0.41 (k-means, 3×256 codes, all 3 levels used)
-tiger     recall@10=0.004  ndcg@10=0.002     (3 epochs — needs the real run)
-```
+Pipeline verified end-to-end on MovieLens-100K (cold-frac 0.2). These are
+pipeline-verification numbers, **not** final experiments:
 
-Two findings that shaped the design (documented so you don't re-debug them):
+| Model | Recall@10 | NDCG@10 | Notes |
+|---|---|---|---|
+| ItemKNN | 0.058 | 0.028 | k = 50 |
+| SASRec | 0.072 | 0.034 | 10 epochs |
+| Semantic IDs (quality) | — | — | residual ratio 0.41, k-means, 3×256 codes, all levels used |
+| TIGER (Ours) | 0.004 | 0.002 | 3 epochs — needs the full run |
 
-1. **VQ-VAE codebook collapse.** The learned RQ-VAE collapsed to a single code
-   per level (all items got the same ID). Fixed by making `RecursiveKMeansQuantizer`
-   the default quantizer: for a *fixed* catalog the IDs can be computed once with
-   residual k-means — deterministic, no collapse, trivially reproducible. The
-   learned VQ path stays available as `--quantizer vqvae` (ablation only).
-2. **Left-padding → NaN.** History sequences left-padded with 0 produced
-   fully-masked attention rows → NaN logits → *fake rank-1* for the target and
-   inflated Recall@K (0.23 vs the true 0.004). Fixed by right-padding during
-   training and scoring length-bucketed (unpadded) histories, plus
-   `nan_to_num(-1e30)` in the ranker as a backstop.
-   **Lesson: always assert `np.isfinite(scores).all()` after any eval change.**
-
-## Layout
+## Repository layout
 
 ```
 src/recsys/
@@ -97,27 +149,47 @@ src/recsys/
   models/sasrec.py ........... discriminative deep baseline
   models/rqvae.py ............ residual quantizer → semantic IDs
   models/tiger.py ............ autoregressive recommender over semantic IDs
-                             (incl. exact full-ranking log-prob scorer)
+                               (incl. exact full-ranking log-prob scorer)
   enrich.py .................. LLM item enrichment (cached, resumable)
   embed.py ................... sentence embeddings for RQ-VAE input
   evaluate.py ................ shared full-ranking evaluation (no metrics drift)
-  metrics.py .................. Recall@K / NDCG@K + multi-seed aggregation
+  metrics.py ................. Recall@K / NDCG@K + multi-seed aggregation
 tests/ ........................ metrics + split correctness (run before experiments)
 scripts/ ...................... the CLI pipeline above
+configs/ml-1m.yaml ........... dataset configuration
 ```
 
-## Design rules (protect these)
+## Evaluation guarantees
 
-1. **One evaluation path.** `evaluate.py` is the only place ranks are computed —
-   every model is scored through it, so numbers across models are comparable.
+1. **One evaluation path.** `evaluate.py` is the only place ranks are
+   computed — every model is scored through it, so numbers across models are
+   comparable.
 2. **Temporal splits only.** Never train on a user's future interactions.
 3. **Cold items are purged** from train/valid, never from test.
 4. **≥3 seeds** for any headline number, reported as mean ± std.
 5. **Full-ranking metrics.** No negative-sampling shortcuts.
-6. **Caches are disposable** (`artifacts/`, `data/` ignored by git); keep scripts
-   deterministic so they can be regenerated.
+6. **Caches are disposable** (`artifacts/`, `data/` are git-ignored); scripts
+   are deterministic so everything can be regenerated.
 
-## Known next steps (Phase 2–4)
+## Implementation notes
+
+Two findings that shaped the design, documented so they don't have to be
+re-debugged:
+
+1. **VQ-VAE codebook collapse.** The learned RQ-VAE collapsed to a single code
+   per level (all items got the same ID). Fixed by making
+   `RecursiveKMeansQuantizer` the default quantizer: for a *fixed* catalog the
+   IDs can be computed once with residual k-means — deterministic, no collapse,
+   trivially reproducible. The learned VQ path stays available as
+   `--quantizer vqvae` (ablation only).
+2. **Left-padding → NaN.** History sequences left-padded with 0 produced
+   fully-masked attention rows → NaN logits → *fake rank-1* for the target and
+   inflated Recall@K (0.23 vs the true 0.004). Fixed by right-padding during
+   training and scoring length-bucketed (unpadded) histories, plus
+   `nan_to_num(-1e30)` in the ranker as a backstop.
+   **Lesson: always assert `np.isfinite(scores).all()` after any eval change.**
+
+## Roadmap
 
 - [ ] Add Amazon-Beauty as second dataset (sparser, harder cold-start)
 - [ ] Dataset-agnostic loader for the CSV path (Amazon reviews.json.gz)
