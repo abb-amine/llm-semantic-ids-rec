@@ -3,7 +3,6 @@
 Research scaffold for: **"Does LLM-enriched item text improve semantic-ID
 generation for cold-start items over content-only semantic IDs?"**
 
-> 📋 Research plan: [`PLAN.md`](PLAN.md) · Paper skeleton: [`PAPER_OUTLINE.md`](PAPER_OUTLINE.md)
 > 🎓 **Explainer package for the supervisor: [`explain/`](explain/) — open `explain/README.md`
 > or `explain/deck.html` (browser deck with diagrams and results)**
 
@@ -93,8 +92,6 @@ Two findings that shaped the design (documented so you don't re-debug them):
 ## Layout
 
 ```
-plan roadmap .................. PLAN.md
-paper outline ................. PAPER_OUTLINE.md
 src/recsys/
   data/download.py ........... MovieLens loaders, id remapping, canonical schema
   data/splits.py ............. temporal leave-one-last + cold-start protocol

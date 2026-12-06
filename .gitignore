@@ -29,3 +29,8 @@ Thumbs.db
 
 # Notebooks checkpoints
 .ipynb_checkpoints/
+
+# Internal research notes (kept local, not published)
+PLAN.md
+PAPER_OUTLINE.md
+docs/
