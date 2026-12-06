@@ -3,9 +3,6 @@
 Research scaffold for: **"Does LLM-enriched item text improve semantic-ID
 generation for cold-start items over content-only semantic IDs?"**
 
-> 🎓 **Explainer package for the supervisor: [`explain/`](explain/) — open `explain/README.md`
-> or `explain/deck.html` (browser deck with diagrams and results)**
-
 ## The approach in one picture
 
 ```
